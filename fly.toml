@@ -16,7 +16,9 @@ primary_region = "ewr"
   force_https = true
   auto_stop_machines = "suspend"
   auto_start_machines = true
-  min_machines_running = 0
+  # Keep one machine awake: MTGBot's remoteapi times out on requests that have to
+  # wake a suspended machine, even though resuming takes well under a second.
+  min_machines_running = 1
   processes = ["app"]
 
 # Catches deploys where the app boots but crashes (e.g. a dependency that the
