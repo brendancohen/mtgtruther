@@ -17,7 +17,11 @@ create table if not exists truths (
   body_hash text generated always as (md5(regexp_replace(trim(both from body), '\s+', ' ', 'g'))) stored,
   source text,  -- null for the original feedback forum, 'steam' for steamScrape.js
   hidden boolean not null default false,  -- kept for dedup, never served
-  hidden_reason text
+  hidden_reason text,
+  -- when the row was inserted. Null for the original Arena-forum rows (date
+  -- unknown); pre-Dec-2026 Steam batches were backfilled to midnight Eastern on
+  -- their import day, which the admin page shows as "(approx.)".
+  added_at timestamptz default now()
 );
 
 create unique index if not exists idx_truths_body_hash on truths (body_hash);
@@ -30,3 +34,9 @@ create unique index if not exists idx_truths_body_hash on truths (body_hash);
 -- Adding moderation columns to an existing table (owner only):
 --
 --   ALTER TABLE truths ADD COLUMN hidden boolean NOT NULL DEFAULT false, ADD COLUMN hidden_reason text;
+
+-- Adding the insert timestamp (owner only). Add it without a default first so
+-- existing rows stay null instead of all getting the migration time:
+--
+--   ALTER TABLE truths ADD COLUMN added_at timestamptz;
+--   ALTER TABLE truths ALTER COLUMN added_at SET DEFAULT now();

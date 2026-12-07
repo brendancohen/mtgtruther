@@ -52,6 +52,20 @@ function sourceKey(row) {
   return row.source || "arena";
 }
 
+// `added_at` defaults to now() on insert (added Dec 2026). Rows imported before
+// then were backfilled to midnight Eastern on the known batch date, which marks
+// them as day-precision; real inserts carry microseconds and never land exactly
+// on midnight. The original Arena-forum rows have no known date and stay null.
+const ADMIN_TZ = "America/New_York";
+const formatDate = new Intl.DateTimeFormat("en-US", { timeZone: ADMIN_TZ, dateStyle: "medium" });
+const formatDateTime = new Intl.DateTimeFormat("en-US", { timeZone: ADMIN_TZ, dateStyle: "medium", timeStyle: "short" });
+
+function formatAddedAt(row) {
+  if (!row.added_at) return '<span title="Added before timestamps were recorded">—</span>';
+  if (row.added_approx) return `${formatDate.format(row.added_at)} <span class="approx" title="Backfilled from the import batch; exact time unknown">(approx.)</span>`;
+  return formatDateTime.format(row.added_at);
+}
+
 function parseLengthFilters(req) {
   const minLength = parseInt(req.query.min_length) || 1;
   const maxLength = parseInt(req.query.max_length) || 999999;
@@ -227,9 +241,12 @@ app.get("/admin", requireAuth, withDbClient(async (req, res, dbClient) => {
     body_length: 'LENGTH(body)',
     page: 'page',
     source: "COALESCE(source, 'arena')",
+    added_at: 'added_at',
   };
   const sortColumn = sortExpressions[sortBy] ? sortBy : 'id';
   const order = sortOrder === 'asc' ? 'ASC' : 'DESC';
+  // Undated rows sort last in either direction rather than first on DESC.
+  const nulls = sortColumn === 'added_at' ? ' NULLS LAST' : '';
 
   // Build the filter once, shared by the count and the page of rows.
   const conditions = [];
@@ -256,10 +273,12 @@ app.get("/admin", requireAuth, withDbClient(async (req, res, dbClient) => {
       page,
       source,
       hidden,
-      hidden_reason
+      hidden_reason,
+      added_at,
+      (added_at AT TIME ZONE '${ADMIN_TZ}')::time = '00:00' AS added_approx
     FROM truths
     ${where}
-    ORDER BY ${sortExpressions[sortColumn]} ${order}, id ${order}
+    ORDER BY ${sortExpressions[sortColumn]} ${order}${nulls}, id ${order}
     LIMIT $${params.length + 1} OFFSET $${params.length + 2}
   `, [...params, limit, offset]);
 
@@ -457,6 +476,8 @@ function renderAdminPage({ page, limit, offset, totalComments, totalPages, rows,
     .source-col { width: 110px; text-align: center; }
     .page-col { width: 80px; text-align: center; }
     .length-col { width: 100px; text-align: center; }
+    .added-col { width: 170px; white-space: nowrap; }
+    .approx { font-size: 12px; color: #888; }
     .search-bar select {
       padding: 10px;
       border: 1px solid #ddd;
@@ -578,12 +599,17 @@ function renderAdminPage({ page, limit, offset, totalComments, totalPages, rows,
               Page <span class="sort-icon">${sortIcon('page')}</span>
             </a>
           </th>
+          <th class="added-col">
+            <a href="${toggleSort('added_at')}">
+              Added <span class="sort-icon">${sortIcon('added_at')}</span>
+            </a>
+          </th>
         </tr>
       </thead>
       <tbody>
         ${rows.length === 0 ? `
           <tr>
-            <td colspan="5" style="text-align: center; padding: 40px; color: #666;">
+            <td colspan="6" style="text-align: center; padding: 40px; color: #666;">
               No comments found${search ? ` matching "${escapeHtml(search)}"` : ''}${source ? ` from ${SOURCE_LABELS[source]}` : ''}${visibility !== 'all' ? ` (${VISIBILITY_LABELS[visibility].toLowerCase()})` : ''}
             </td>
           </tr>
@@ -596,6 +622,7 @@ function renderAdminPage({ page, limit, offset, totalComments, totalPages, rows,
             <td class="body-preview">${highlightMatch(censorText(row.body_preview), search)}${row.body_length > 200 ? '...' : ''}${row.hidden ? `<span class="hidden-reason">Hidden — ${escapeHtml(row.hidden_reason || 'no reason recorded')}</span>` : ''}</td>
             <td class="length-col">${row.body_length}</td>
             <td class="page-col">${row.page || '-'}</td>
+            <td class="added-col">${formatAddedAt(row)}</td>
           </tr>
         `).join('')}
       </tbody>
