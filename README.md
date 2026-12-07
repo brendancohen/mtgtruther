@@ -9,15 +9,7 @@ Serves random comments about the MTG Arena shuffler algorithm.
 
 ### Collecting from Steam
 
-A scheduled Fly Machine named `steam-scraper` runs `node steamScrape.js --auto` once a week. Each run searches the forum for shuffler threads, scrapes them, strips quoted replies, and inserts posts that touch the shuffler/rigging theme and aren't already stored (banter and decklists are dropped). Guardrails:
-
-- If a run would add more than 100 new posts (`STEAM_MAX_NEW`), it inserts nothing and fails — that volume means a Steam layout change or a filter problem, not real activity.
-- It fails loudly if discovery or scraping comes back empty, retries rate limits with backoff, and never restarts itself after a failure.
-- Each run logs one summary line with the id range it inserted: `flyctl logs -a mtgtruther -i <machine id>` (`flyctl machine list -a mtgtruther` shows the id).
-
-**Deploy with `npm run deploy`, not a bare `flyctl deploy`.** `fly deploy` doesn't update the scheduled Machine, so the script then points it at the new image (and recreates it if it's missing) via `scripts/sync-steam-scraper.js`.
-
-Manual tools, for reviewing or tuning the filter:
+Collection is **manual for now** (paused Dec 2026). The weekly scheduled Fly Machine never actually fired — Fly scheduled machines proved unreliable — and unattended runs still use the keyword filter, which lets through a fair amount of off-topic posts. Run it by hand and review before inserting:
 
 ```bash
 npm run scrape:steam                    # dry run: scrape and write steam-review.md / .json
@@ -25,7 +17,11 @@ node steamScrape.js --reclassify        # re-run the filter over the cached scra
 node steamScrape.js --insert            # insert exactly the reviewed set (needs DATABASE_URL)
 ```
 
-The review files contain raw comments and are git-ignored. To back out Steam comments: `DELETE FROM truths WHERE source = 'steam';` — or one run's batch with `AND id BETWEEN <first> AND <last>` from its log line.
+Each run searches the forum for shuffler threads, scrapes them, strips quoted replies, and keeps posts that touch the shuffler/rigging theme (banter and decklists are dropped). Inserts skip anything already stored, hidden rows included. The review files contain raw comments and are git-ignored.
+
+`node steamScrape.js --auto` is the unattended mode (refuses implausibly large batches, fails loudly on empty scrapes, backs off on rate limits). `scripts/sync-steam-scraper.js` can run it as a scheduled Machine again, but don't rely on that schedule without checking the Machine's event log for actual runs.
+
+To back out Steam comments: `DELETE FROM truths WHERE source = 'steam';` — or one batch with `AND id BETWEEN <first> AND <last>`.
 
 ## API Endpoints
 
