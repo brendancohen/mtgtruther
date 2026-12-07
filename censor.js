@@ -32,8 +32,17 @@ const dataset = gapTerms.reduce(
   new DataSet().addAll(englishDataset)
 );
 
+// obscenity's "anal" phrase has unanchored patterns (`eanal`, `tanal`, ...) whose
+// match starts one letter before its own "analy" whitelist, so "reanalysis" and
+// "metaanalyses" got masked. Whitelisting "<letter>analy" covers those spans
+// ("<letter>aanaly" too, since the duplicate-letter transformer widens the match).
+const built = dataset.build();
 const matcher = new RegExpMatcher({
-  ...dataset.build(),
+  ...built,
+  whitelistedTerms: [
+    ...built.whitelistedTerms,
+    ..."abcdefghijklmnopqrstuvwxyz".split("").flatMap((c) => [`${c}analy`, `${c}aanaly`]),
+  ],
   ...englishRecommendedTransformers,
 });
 
