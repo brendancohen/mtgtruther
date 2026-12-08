@@ -159,6 +159,12 @@ async function discoverThreads() {
   return [...threads];
 }
 
+// Steam stamps every post with a Unix time in data-timestamp; null if missing.
+function postedAt($, el) {
+  const ts = Number($(el).attr("data-timestamp"));
+  return ts > 0 ? new Date(ts * 1000).toISOString() : null;
+}
+
 async function scrapeThread(threadId) {
   const posts = [];
   const seen = new Set();
@@ -171,7 +177,7 @@ async function scrapeThread(threadId) {
       const op = extractText($, $(".forum_op .content"));
       if (op) {
         seen.add(op);
-        posts.push(op);
+        posts.push({ text: op, postedAt: postedAt($, $(".forum_op .commentthread_comment_timestamp[data-timestamp]").first()) });
       }
     }
 
@@ -180,7 +186,8 @@ async function scrapeThread(threadId) {
       const text = extractText($, el);
       if (text && !seen.has(text)) {
         seen.add(text);
-        posts.push(text);
+        const stamp = $(el).closest(".commentthread_comment").find(".commentthread_comment_timestamp[data-timestamp]").first();
+        posts.push({ text, postedAt: postedAt($, stamp) });
         added++;
       }
     });
@@ -213,11 +220,11 @@ async function collect() {
     try {
       const { title, posts } = await scrapeThread(threadId);
       raw += posts.length;
-      for (const text of posts) {
+      for (const { text, postedAt } of posts) {
         if (seen.has(text)) continue;
         seen.add(text);
         const reason = classify(text);
-        const entry = { threadId, title, text };
+        const entry = { threadId, title, text, postedAt };
         if (reason) dropped.push({ ...entry, reason });
         else kept.push(entry);
       }
@@ -373,13 +380,15 @@ async function ensureSourceColumn(client) {
 }
 
 // Insert posts as Steam rows, skipping any already stored. Returns the new ids.
+// posted_at is Steam's own post time (null for review files from before it was
+// recorded); added_at is left to its now() default.
 async function insertRows(client, entries) {
   const ids = [];
   for (let i = 0; i < entries.length; i += 200) {
-    const rows = entries.slice(i, i + 200).map((k) => [k.text, toHtml(k.text), null, "steam"]);
+    const rows = entries.slice(i, i + 200).map((k) => [k.text, toHtml(k.text), null, "steam", k.postedAt || null]);
     const res = await client.query(
       pgFormat(
-        "INSERT INTO truths (body, bodyhtml, page, source) VALUES %L ON CONFLICT (body_hash) DO NOTHING RETURNING id",
+        "INSERT INTO truths (body, bodyhtml, page, source, posted_at) VALUES %L ON CONFLICT (body_hash) DO NOTHING RETURNING id",
         rows
       )
     );
@@ -403,4 +412,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { classify, insertRows, ensureSourceColumn };
+module.exports = { classify, collect, insertRows, ensureSourceColumn };

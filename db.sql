@@ -21,7 +21,11 @@ create table if not exists truths (
   -- when the row was inserted. Null for the original Arena-forum rows (date
   -- unknown); pre-Dec-2026 Steam batches were backfilled to midnight Eastern on
   -- their import day, which the admin page shows as "(approx.)".
-  added_at timestamptz default now()
+  added_at timestamptz default now(),
+  -- when the comment was originally posted on its forum: Steam's own post
+  -- timestamp, recorded by steamScrape.js. Null for the Arena-forum rows and for
+  -- Steam posts deleted before Dec 2026, when existing rows were backfilled.
+  posted_at timestamptz
 );
 
 create unique index if not exists idx_truths_body_hash on truths (body_hash);
@@ -40,3 +44,7 @@ create unique index if not exists idx_truths_body_hash on truths (body_hash);
 --
 --   ALTER TABLE truths ADD COLUMN added_at timestamptz;
 --   ALTER TABLE truths ALTER COLUMN added_at SET DEFAULT now();
+
+-- Adding the original post time (owner only):
+--
+--   ALTER TABLE truths ADD COLUMN posted_at timestamptz;

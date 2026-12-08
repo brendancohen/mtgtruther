@@ -66,6 +66,15 @@ function formatAddedAt(row) {
   return formatDateTime.format(row.added_at);
 }
 
+// `posted_at` is when the comment was originally posted on its source forum:
+// Steam's own timestamp, recorded by the scraper. Null for Arena-forum rows
+// (that forum is gone) and for Steam posts since deleted from Steam.
+function formatPostedAt(row) {
+  if (row.posted_at) return formatDateTime.format(row.posted_at);
+  const why = row.source ? "No longer on Steam, so the post time is unknown" : "Original Arena forum; post time unknown";
+  return `<span title="${why}">—</span>`;
+}
+
 function parseLengthFilters(req) {
   const minLength = parseInt(req.query.min_length) || 1;
   const maxLength = parseInt(req.query.max_length) || 999999;
@@ -242,11 +251,12 @@ app.get("/admin", requireAuth, withDbClient(async (req, res, dbClient) => {
     page: 'page',
     source: "COALESCE(source, 'arena')",
     added_at: 'added_at',
+    posted_at: 'posted_at',
   };
   const sortColumn = sortExpressions[sortBy] ? sortBy : 'id';
   const order = sortOrder === 'asc' ? 'ASC' : 'DESC';
   // Undated rows sort last in either direction rather than first on DESC.
-  const nulls = sortColumn === 'added_at' ? ' NULLS LAST' : '';
+  const nulls = sortColumn === 'added_at' || sortColumn === 'posted_at' ? ' NULLS LAST' : '';
 
   // Build the filter once, shared by the count and the page of rows.
   const conditions = [];
@@ -275,6 +285,7 @@ app.get("/admin", requireAuth, withDbClient(async (req, res, dbClient) => {
       hidden,
       hidden_reason,
       added_at,
+      posted_at,
       (added_at AT TIME ZONE '${ADMIN_TZ}')::time = '00:00' AS added_approx
     FROM truths
     ${where}
@@ -476,7 +487,7 @@ function renderAdminPage({ page, limit, offset, totalComments, totalPages, rows,
     .source-col { width: 110px; text-align: center; }
     .page-col { width: 80px; text-align: center; }
     .length-col { width: 100px; text-align: center; }
-    .added-col { width: 170px; white-space: nowrap; }
+    .added-col, .posted-col { width: 170px; white-space: nowrap; }
     .approx { font-size: 12px; color: #888; }
     .search-bar select {
       padding: 10px;
@@ -599,7 +610,12 @@ function renderAdminPage({ page, limit, offset, totalComments, totalPages, rows,
               Page <span class="sort-icon">${sortIcon('page')}</span>
             </a>
           </th>
-          <th class="added-col">
+          <th class="posted-col" title="When the comment was originally posted on its forum">
+            <a href="${toggleSort('posted_at')}">
+              Posted <span class="sort-icon">${sortIcon('posted_at')}</span>
+            </a>
+          </th>
+          <th class="added-col" title="When the comment was added to our database">
             <a href="${toggleSort('added_at')}">
               Added <span class="sort-icon">${sortIcon('added_at')}</span>
             </a>
@@ -609,7 +625,7 @@ function renderAdminPage({ page, limit, offset, totalComments, totalPages, rows,
       <tbody>
         ${rows.length === 0 ? `
           <tr>
-            <td colspan="6" style="text-align: center; padding: 40px; color: #666;">
+            <td colspan="7" style="text-align: center; padding: 40px; color: #666;">
               No comments found${search ? ` matching "${escapeHtml(search)}"` : ''}${source ? ` from ${SOURCE_LABELS[source]}` : ''}${visibility !== 'all' ? ` (${VISIBILITY_LABELS[visibility].toLowerCase()})` : ''}
             </td>
           </tr>
@@ -622,6 +638,7 @@ function renderAdminPage({ page, limit, offset, totalComments, totalPages, rows,
             <td class="body-preview">${highlightMatch(censorText(row.body_preview), search)}${row.body_length > 200 ? '...' : ''}${row.hidden ? `<span class="hidden-reason">Hidden — ${escapeHtml(row.hidden_reason || 'no reason recorded')}</span>` : ''}</td>
             <td class="length-col">${row.body_length}</td>
             <td class="page-col">${row.page || '-'}</td>
+            <td class="posted-col">${formatPostedAt(row)}</td>
             <td class="added-col">${formatAddedAt(row)}</td>
           </tr>
         `).join('')}
